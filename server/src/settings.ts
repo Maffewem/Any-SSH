@@ -243,7 +243,7 @@ export const backupSettingsSchema = z
     weekday: z.number().int().min(0).max(6).default(0),
     keep: z.number().int().min(1).max(365).default(14),
     encryption: z.enum(['recovery', 'system', 'none']).default('recovery'),
-    publicKey: z.string().trim().max(200).default(''),
+    publicKey: z.string().trim().max(2000).default(''),
     target: backupTargetSchema,
     /** Must be true to save unencrypted backups, so it is never chosen by accident. */
     acceptUnencrypted: z.boolean().default(false),

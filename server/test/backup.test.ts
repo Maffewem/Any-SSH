@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import ssh2 from 'ssh2';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { BackupFormatError, backupKeyId, decryptFile, encryptFile, generateBackupKeyPair, openBackupFile, publicKeyFromSecret, serverBackupKeyPair } from '../src/backup/format.js';
+import { BackupFormatError, backupKeyId, decryptFile, encryptFile, generateBackupKeyPair, openBackupFile, publicKeyFromSecret, serverBackupKeyPair, legacyServerBackupKeyPair } from '../src/backup/format.js';
 import { lastSlot } from '../src/backup/service.js';
 import { signV4 } from '../src/backup/targets.js';
 import { verifyDatabaseFile } from '../src/backup/verify.js';
@@ -568,5 +568,45 @@ describe('backing up and restoring', () => {
     await built.ctx.backups.run('manual');
     expect(built.ctx.backups.status().stale).toBe(false);
     expect(built.ctx.backups.status(Date.now() + 3 * 3600_000).stale).toBe(true);
+  });
+});
+
+describe('post-quantum hybrid backup format', () => {
+  it('seals new backups with X25519 + ML-KEM-768 and round-trips', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'pq-'));
+    const { publicKey, secretKey } = generateBackupKeyPair();
+    expect(publicKey).toMatch(/^anybak-pub-2-/);
+    expect(secretKey).toMatch(/^anybak-secret-2-/);
+    expect(publicKeyFromSecret(secretKey)).toBe(publicKey);
+    const src = path.join(dir, 'src');
+    writeFileSync(src, randomBytes(2_500_000));
+    await encryptFile(src, path.join(dir, 'enc'), publicKey);
+    expect((readFileSync(path.join(dir, 'enc'))).subarray(0, 8).toString('latin1')).toBe('ANYBAK2\n');
+    await decryptFile(path.join(dir, 'enc'), path.join(dir, 'out'), secretKey);
+    expect(readFileSync(path.join(dir, 'out')).equals(readFileSync(src))).toBe(true);
+  });
+
+  it('rejects a tampered ML-KEM ciphertext and a wrong key', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'pq-'));
+    const { publicKey, secretKey } = generateBackupKeyPair();
+    writeFileSync(path.join(dir, 'src'), 'hello');
+    await encryptFile(path.join(dir, 'src'), path.join(dir, 'enc'), publicKey);
+    const enc = readFileSync(path.join(dir, 'enc'));
+    enc[60] ^= 1; // inside the ML-KEM ciphertext
+    writeFileSync(path.join(dir, 'bad'), enc);
+    await expect(decryptFile(path.join(dir, 'bad'), path.join(dir, 'o1'), secretKey)).rejects.toThrow(BackupFormatError);
+    await expect(decryptFile(path.join(dir, 'enc'), path.join(dir, 'o2'), generateBackupKeyPair().secretKey)).rejects.toThrow(BackupFormatError);
+  });
+
+  it('still opens format-1 system backups made before the upgrade', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'pq-'));
+    const master = randomBytes(32);
+    const legacy = legacyServerBackupKeyPair(master);
+    writeFileSync(path.join(dir, 'src'), 'old backup');
+    await encryptFile(path.join(dir, 'src'), path.join(dir, 'enc'), legacy.publicKey);
+    expect((readFileSync(path.join(dir, 'enc'))).subarray(0, 8).toString('latin1')).toBe('ANYBAK1\n');
+    await openBackupFile(path.join(dir, 'enc'), path.join(dir, 'out'), [legacy.secretKey]);
+    expect(readFileSync(path.join(dir, 'out'), 'utf8')).toBe('old backup');
+    expect(serverBackupKeyPair(master).publicKey).toMatch(/^anybak-pub-2-/);
   });
 });

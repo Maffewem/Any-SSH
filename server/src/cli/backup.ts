@@ -15,7 +15,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { BackupConfigError, BackupService } from '../backup/service.js';
-import { encryptFile, generateBackupKeyPair, openBackupFile, publicKeyFromSecret, backupKeyId, serverBackupKeyPair } from '../backup/format.js';
+import { encryptFile, generateBackupKeyPair, openBackupFile, publicKeyFromSecret, backupKeyId, serverBackupKeyPair, legacyServerBackupKeyPair } from '../backup/format.js';
 import { verifyDatabaseFile } from '../backup/verify.js';
 import { AuditLog } from '../audit.js';
 import { loadConfig, type Config } from '../config.js';
@@ -50,7 +50,7 @@ function openingKeys(config: Config | null): string[] {
   const given = secretKey();
   if (given) console.log(`Recovery key ${backupKeyId(publicKeyFromSecret(given))}`);
   const masters = config ? [config.masterKey, ...config.previousMasterKeys] : [];
-  return [...(given ? [given] : []), ...masters.map((k) => serverBackupKeyPair(k).secretKey)];
+  return [...(given ? [given] : []), ...masters.flatMap((k) => [serverBackupKeyPair(k).secretKey, legacyServerBackupKeyPair(k).secretKey])];
 }
 
 
