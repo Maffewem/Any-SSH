@@ -220,7 +220,7 @@ export function BackupSection({ view, onSaved }: { view: SettingsView; onSaved: 
         {encryption === 'recovery' && (
           <>
           <Field label="Recovery public key" hint="Backups are encrypted with this key. Generate key pair below, or run `any-ssh backup-key` on a trusted computer so the secret key never reaches this server.">
-            <input value={publicKey} onChange={(e) => setPublicKey(e.target.value)} placeholder="anybak-pub-1-…" className="mono" autoComplete="off" />
+            <input value={publicKey} onChange={(e) => setPublicKey(e.target.value)} placeholder="anybak-pub-2-…" className="mono" autoComplete="off" />
           </Field>
           {b.keyId && b.publicKey === publicKey.trim() && <p className="muted small">Key ID: {b.keyId}. Make sure it matches the ID saved with your secret key.</p>}
           <div className="row wrap">

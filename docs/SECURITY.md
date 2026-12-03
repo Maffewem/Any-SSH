@@ -140,6 +140,24 @@ Limits: encryption streams in 1 MiB frames, but an S3 upload reads the finished 
 as the schedule; for a seconds-level recovery point use Litestream. The audit log is part of the database, so restoring
 rolls it back to the backup time.
 
+## Post-quantum readiness
+
+The threat that matters today is "harvest now, decrypt later": someone records ciphertext now and decrypts it once a
+quantum computer exists. Signatures and logins cannot be attacked that way, so confidentiality is what to protect first.
+
+| Channel | Status | Notes |
+|---|---|---|
+| Browser to Any-SSH (Caddy TLS) | **Quantum-safe key exchange** | Caddy 2.10+ (Go 1.24+) offers hybrid `X25519MLKEM768` by default to browsers that support it (Chrome, Edge, Firefox, Safari 26+). Check with `openssl s_client -connect HOST:443 -groups X25519MLKEM768` (OpenSSL 3.5+) and look for `Negotiated TLS1.3 group: X25519MLKEM768`. Certificates are still classical (ECDSA); a forged certificate needs a quantum computer *at connection time*, so it is not a harvest risk. |
+| Encrypted backups (`.anybak`) | **Quantum-safe (format 2)** | New recovery keys (`anybak-pub-2-…`) and system-managed backups are hybrid X25519 + ML-KEM-768 with AES-256-GCM. Format-1 keys and files still work but are not quantum-safe: generate a new recovery key and save it to upgrade. System-managed backups upgrade automatically on the next run. |
+| Secrets at rest (`SecretBox`) | Quantum-safe | AES-256-GCM with a 256-bit key: Grover's algorithm leaves about 128-bit strength. No public-key step. |
+| Hashing | Quantum-safe | SHA-256 for tokens and the audit chain, Argon2id for passwords. |
+| SSH to servers and jump hosts | **Not quantum-safe** | The `ssh2` library has no `mlkem768x25519-sha256` or `sntrup761x25519-sha512` key exchange, so sessions use curve25519. Recorded terminal traffic could be decrypted later. This needs a library change (see below). |
+| SSH host and user keys | Classical (Ed25519/RSA) | No widely deployed PQ SSH signatures yet. Authentication only matters at connection time. |
+
+**Open item: SSH key exchange.** OpenSSH 9.0+ servers prefer a hybrid KEX when the client offers one, so the server
+side of your fleet is probably ready already. Options: swap `ssh2` for a library with ML-KEM, or run connections through
+a local OpenSSH client. Until then, prefer jump hosts on trusted networks for sensitive targets.
+
 ## Email
 
 Outgoing mail uses SMTP configured with `ANYSSH_SMTP_*` variables, or by an admin on the **Settings** page, which then
